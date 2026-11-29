@@ -1,0 +1,42 @@
+name: Deploy to Kubernetes
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+
+      - name: Build image and load it into the cluster
+        run: |
+          docker build -t shortlink-api:ci .
+          kind load docker-image shortlink-api:ci
+
+      - name: Deploy manifests
+        run: |
+          sed "s#rtopcu2004/shortlink-api:latest#shortlink-api:ci#" k8s/deployment.yaml | kubectl apply -f -
+          kubectl apply -f k8s/service.yaml
+          kubectl rollout status deployment/shortlink --timeout=180s
+
+      - name: Smoke test
+        run: |
+          kubectl port-forward svc/shortlink 8080:8080 &
+          sleep 5
+          curl -sf http://localhost:8080/actuator/health/readiness
+          curl -sf -X POST http://localhost:8080/shorten -H "Content-Type: application/json" -d '{"url":"https://example.com","alias":"ci-smoke"}'
+          code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/ci-smoke)
+          echo "redirect status: $code"
+          test "$code" = "302"
+
+      - name: Show cluster state
+        if: always()
+        run: kubectl get pods,svc,deployment -o wide
