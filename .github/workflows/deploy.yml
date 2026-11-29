@@ -10,6 +10,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -31,12 +32,16 @@ jobs:
 
       - name: Smoke test
         run: |
-          kubectl port-forward svc/shortlink 8080:8080 &
-          sleep 5
-          curl -sf http://localhost:8080/actuator/health/readiness
+          kubectl port-forward svc/shortlink 8080:8080 > port-forward.log 2>&1 &
+          PF_PID=$!
+          for i in $(seq 1 15); do
+            curl -sf http://localhost:8080/actuator/health/readiness && break
+            sleep 2
+          done
           curl -sf -X POST http://localhost:8080/shorten -H "Content-Type: application/json" -d '{"url":"https://example.com","alias":"ci-smoke"}'
           code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/ci-smoke)
           echo "redirect status: $code"
+          kill $PF_PID || true
           test "$code" = "302"
 
       - name: Show cluster state
