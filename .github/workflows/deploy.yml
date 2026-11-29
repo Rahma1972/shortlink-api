@@ -15,6 +15,8 @@ jobs:
 
       - name: Create kind cluster
         uses: helm/kind-action@v1
+        with:
+          cluster_name: kind
 
       - name: Build image and load it into the cluster
         run: |
